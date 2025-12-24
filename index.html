@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TikTok Data Viewer - Ka Giỏi Lười</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <style>
+        body { background-color: #f8f9fa; }
+        .profile-header { background: linear-gradient(135deg, #00f2ea 0%, #ff0050 100%); color: white; padding: 40px 0; margin-bottom: 20px; border-radius: 0 0 20px 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .avatar { width: 120px; height: 120px; border-radius: 50%; border: 4px solid white; object-fit: cover; box-shadow: 0 4px 8px rgba(0,0,0,0.2); }
+        .stat-card { background: white; border-radius: 10px; padding: 15px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .stat-number { font-size: 1.5rem; font-weight: bold; color: #ff0050; }
+        .video-card { transition: transform 0.2s; height: 100%; border: none; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .video-card:hover { transform: translateY(-5px); }
+        .video-cover { height: 300px; object-fit: cover; width: 100%; border-radius: 5px 5px 0 0; background-color: #000; }
+        .nav-tabs .nav-link { color: #495057; font-weight: 500; }
+        .nav-tabs .nav-link.active { color: #ff0050; border-bottom: 3px solid #ff0050; }
+        .upload-area { height: 100vh; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+        .main-content { display: none; }
+        .badge-custom { background-color: #ff0050; }
+        .video-card { cursor: pointer; }
+        .loading-spinner { display: none; }
+        .btn-reset { position: fixed; top: 20px; right: 20px; z-index: 1000; }
+        .btn-group-actions { display: flex; gap: 5px; }
+        .btn-action { padding: 4px 8px; font-size: 0.85rem; }
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 1050; }
+    </style>
+</head>
+<body>
+    <div id="uploadSection" class="container upload-area">
+        <div class="card p-5 shadow-lg">
+            <h1 class="mb-4"><i class="fa-brands fa-tiktok" style="color: #ff0050;"></i> TikTok Data Viewer</h1>
+            <p class="lead">Chọn file <code>user_data_tiktok.json</code> để xem thông tin.</p>
+            <input type="file" id="jsonFile" class="form-control mb-3" accept=".json">
+            <div id="errorMsg" class="text-danger mt-2"></div>
+            <div id="loadingSpinner" class="loading-spinner text-center mt-3">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Đang tải...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <button id="btnReset" class="btn btn-outline-secondary btn-reset" style="display: none;" onclick="location.reload()">
+        <i class="fa-solid fa-rotate-left"></i> Tải file mới
+    </button>
+
+    <!-- Toast notification -->
+    <div class="toast-container">
+        <div id="toast" class="toast" role="alert" aria-live="assertive" aria-atomic="true" style="display: none;">
+            <div class="toast-header">
+                <i class="fa-solid fa-check-circle text-success me-2"></i>
+                <strong class="me-auto">Thông báo</strong>
+                <button type="button" class="btn-close" data-bs-dismiss="toast"></button>
+            </div>
+            <div class="toast-body" id="toastBody"></div>
+        </div>
+    </div>
+
+    <div id="mainDashboard" class="main-content">
+        <div class="profile-header text-center">
+            <div class="container">
+                <img id="p_avatar" src="" alt="Avatar" class="avatar mb-3">
+                <h2 id="p_displayName">Loading...</h2>
+                <p id="p_username" class="mb-1 opacity-75">@username</p>
+                <p id="p_bio" class="fst-italic"></p>
+                <div class="d-flex justify-content-center gap-3 mt-3">
+                    <span class="badge bg-light text-dark"><i class="fa-solid fa-cake-candles"></i> <span id="p_birth"></span></span>
+                    <span class="badge bg-light text-dark"><i class="fa-solid fa-phone"></i> <span id="p_phone"></span></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <ul class="nav nav-tabs mb-4" id="myTab" role="tablist">
+                <li class="nav-item"><a class="nav-link active" id="videos-tab" data-bs-toggle="tab" href="#videos" role="tab">Video Đã Đăng</a></li>
+                <li class="nav-item"><a class="nav-link" id="following-tab" data-bs-toggle="tab" href="#following" role="tab">Đang Follow (<span id="count_following">0</span>)</a></li>
+                <li class="nav-item"><a class="nav-link" id="followers-tab" data-bs-toggle="tab" href="#followers" role="tab">Follower (<span id="count_followers">0</span>)</a></li>
+                <li class="nav-item"><a class="nav-link" id="deleted-tab" data-bs-toggle="tab" href="#deleted" role="tab">Video Đã Xóa</a></li>
+                <li class="nav-item"><a class="nav-link" id="blocked-tab" data-bs-toggle="tab" href="#blocked" role="tab">Đã Chặn</a></li>
+                <li class="nav-item"><a class="nav-link" id="settings-tab" data-bs-toggle="tab" href="#settings" role="tab">Cài Đặt</a></li>
+            </ul>
+
+            <div class="tab-content mb-5" id="myTabContent">
+                <div class="tab-pane fade show active" id="videos" role="tabpanel">
+                    <div class="row" id="videoGrid"></div>
+                </div>
+
+                <div class="tab-pane fade" id="following" role="tabpanel">
+                    <div class="card shadow-sm p-3">
+                        <table id="tableFollowing" class="table table-striped table-hover" style="width:100%">
+                            <thead><tr><th>User Name</th><th>Ngày Follow</th><th>Link</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="followers" role="tabpanel">
+                    <div class="card shadow-sm p-3">
+                        <table id="tableFollowers" class="table table-striped table-hover" style="width:100%">
+                            <thead><tr><th>User Name</th><th>Ngày Follow</th><th>Link</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="deleted" role="tabpanel">
+                    <div class="row" id="deletedVideoGrid"></div>
+                </div>
+
+                <div class="tab-pane fade" id="blocked" role="tabpanel">
+                    <div class="card shadow-sm p-3">
+                        <table id="tableBlocked" class="table table-striped table-hover" style="width:100%">
+                            <thead><tr><th>User Name</th><th>Ngày Chặn</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="settings" role="tabpanel">
+                    <div class="card shadow-sm p-4">
+                        <h4>Cài đặt tài khoản</h4>
+                        <table class="table table-bordered">
+                            <tbody id="settingsTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.0.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script>
+        // Helper function to escape HTML
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return String(text).replace(/[&<>"']/g, m => map[m]);
+        }
+
+        // Helper function to safely get nested property
+        function safeGet(obj, path, defaultValue = null) {
+            const keys = path.split('.');
+            let result = obj;
+            for (const key of keys) {
+                if (result && typeof result === 'object' && key in result) {
+                    result = result[key];
+                } else {
+                    return defaultValue;
+                }
+            }
+            return result !== undefined ? result : defaultValue;
+        }
+
+        // Function to open TikTok profile
+        function openTikTokProfile(url, event) {
+            event.preventDefault();
+            // Mở trong tab mới
+            window.open(url, '_blank', 'noopener,noreferrer');
+            // Hiển thị thông báo
+            showToast('Đã mở profile TikTok. Nếu đã đăng nhập trong trình duyệt, bạn có thể follow ngay!', 'success');
+        }
+
+        // Function to copy to clipboard
+        function copyToClipboard(text, userName) {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => {
+                    showToast(`Đã copy link của @${userName}`, 'success');
+                }).catch(err => {
+                    fallbackCopy(text, userName);
+                });
+            } else {
+                fallbackCopy(text, userName);
+            }
+        }
+
+        // Fallback copy method
+        function fallbackCopy(text, userName) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            textArea.style.position = 'fixed';
+            textArea.style.opacity = '0';
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+                document.execCommand('copy');
+                showToast(`Đã copy link của @${userName}`, 'success');
+            } catch (err) {
+                showToast('Không thể copy link. Vui lòng copy thủ công: ' + text, 'error');
+            }
+            document.body.removeChild(textArea);
+        }
+
+        // Show toast notification
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const toastBody = document.getElementById('toastBody');
+            const toastHeader = toast.querySelector('.toast-header');
+            
+            toastBody.textContent = message;
+            
+            // Change icon based on type
+            const icon = toastHeader.querySelector('i');
+            if (type === 'success') {
+                icon.className = 'fa-solid fa-check-circle text-success me-2';
+            } else if (type === 'error') {
+                icon.className = 'fa-solid fa-exclamation-circle text-danger me-2';
+            } else {
+                icon.className = 'fa-solid fa-info-circle text-info me-2';
+            }
+            
+            toast.style.display = 'block';
+            const bsToast = new bootstrap.Toast(toast, { delay: 3000 });
+            bsToast.show();
+        }
+
+        document.getElementById('jsonFile').addEventListener('change', function(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const errorMsg = document.getElementById('errorMsg');
+            const loadingSpinner = document.getElementById('loadingSpinner');
+            errorMsg.innerText = '';
+            loadingSpinner.style.display = 'block';
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    let content = e.target.result;
+                    // Try to clean content if it has extra text
+                    const jsonMatch = content.match(/\{[\s\S]*\}/);
+                    if (jsonMatch) {
+                        content = jsonMatch[0];
+                    }
+                    
+                    const jsonData = JSON.parse(content);
+                    loadingSpinner.style.display = 'none';
+                    renderData(jsonData);
+                    
+                    document.getElementById('uploadSection').style.display = 'none';
+                    document.getElementById('mainDashboard').style.display = 'block';
+                    document.getElementById('btnReset').style.display = 'block';
+                } catch (error) {
+                    console.error(error);
+                    loadingSpinner.style.display = 'none';
+                    errorMsg.innerText = "Lỗi đọc file JSON! Đảm bảo bạn chọn đúng file user_data_tiktok.json. Chi tiết: " + error.message;
+                }
+            };
+            reader.onerror = function() {
+                loadingSpinner.style.display = 'none';
+                errorMsg.innerText = "Lỗi đọc file! Vui lòng thử lại.";
+            };
+            reader.readAsText(file);
+        });
+
+        function renderData(data) {
+            // 1. Profile Info
+            const profile = safeGet(data, "Profile And Settings.Profile Info.ProfileMap", {});
+            document.getElementById('p_avatar').src = profile.profilePhoto || 'https://placehold.co/120x120?text=No+Avatar';
+            document.getElementById('p_avatar').onerror = function() { this.src = 'https://placehold.co/120x120?text=No+Avatar'; };
+            document.getElementById('p_displayName').innerText = profile.displayName || "No Name";
+            document.getElementById('p_username').innerText = "@" + (profile.userName || "unknown");
+            document.getElementById('p_bio').innerText = profile.bioDescription || "";
+            document.getElementById('p_birth').innerText = profile.birthDate || "N/A";
+            document.getElementById('p_phone').innerText = profile.telephoneNumber || "N/A";
+            
+            document.getElementById('count_following').innerText = profile.followingCount || 0;
+            document.getElementById('count_followers').innerText = profile.followerCount || 0;
+
+            // 2. Videos
+            const videos = safeGet(data, "Post.Posts.VideoList", []);
+            const videoGrid = document.getElementById('videoGrid');
+            videoGrid.innerHTML = '';
+            
+            if(videos.length === 0) {
+                videoGrid.innerHTML = "<p class='text-center col-12'>Không có video nào.</p>";
+            } else {
+                videos.forEach((vid, index) => {
+                    const videoLink = vid.Link ? (vid.Link.split('\n')[0] || vid.Link) : '#';
+                    const coverImage = vid.CoverImage || 'https://placehold.co/300x400?text=No+Image';
+                    const title = escapeHtml(vid.Title || "Không tiêu đề");
+                    const date = escapeHtml(vid.Date || "N/A");
+                    const likes = vid.Likes || 0;
+                    const sound = vid.Sound ? escapeHtml(vid.Sound.substring(0, 20)) : "N/A";
+                    
+                    let html = `
+                        <div class="col-md-4 col-lg-3 mb-4">
+                            <div class="card video-card" onclick="window.open('${videoLink}', '_blank')" title="Click để xem video">
+                                <img src="${coverImage}" class="video-cover" alt="Cover" onerror="this.src='https://placehold.co/300x400?text=No+Image'">
+                                <div class="card-body">
+                                    <h6 class="card-title text-truncate">${title}</h6>
+                                    <p class="card-text small text-muted"><i class="fa-regular fa-calendar"></i> ${date}</p>
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span class="badge bg-danger"><i class="fa-solid fa-heart"></i> ${likes}</span>
+                                        <span class="small text-muted" title="${escapeHtml(vid.Sound || '')}"><i class="fa-solid fa-music"></i> ${sound}${vid.Sound && vid.Sound.length > 20 ? '...' : ''}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>`;
+                    videoGrid.innerHTML += html;
+                });
+            }
+
+            // 3. Deleted Videos
+            const delVideos = safeGet(data, "Post.Recently Deleted Posts.PostList", []);
+            const delGrid = document.getElementById('deletedVideoGrid');
+            delGrid.innerHTML = '';
+            
+            if(delVideos.length === 0) {
+                delGrid.innerHTML = "<p class='text-center mt-3 col-12'>Không có video đã xóa gần đây.</p>";
+            } else {
+                delVideos.forEach(vid => {
+                    const coverImage = vid.CoverImage || 'https://placehold.co/300x400?text=Deleted';
+                    const title = escapeHtml(vid.Title || "Không tiêu đề");
+                    const dateDeleted = escapeHtml(vid.DateDeleted || "N/A");
+                    const date = escapeHtml(vid.Date || "N/A");
+                    const likes = vid.Likes || 0;
+                    
+                    let html = `
+                        <div class="col-md-4 col-lg-3 mb-4">
+                            <div class="card video-card border-danger">
+                                <div class="card-header bg-danger text-white small">Đã xóa: ${dateDeleted}</div>
+                                <img src="${coverImage}" class="video-cover" alt="Cover" onerror="this.src='https://placehold.co/300x400?text=Deleted'">
+                                <div class="card-body">
+                                    <h6 class="card-title text-truncate">${title}</h6>
+                                    <p class="card-text small text-muted">Đăng: ${date}</p>
+                                    <span class="badge bg-secondary"><i class="fa-solid fa-heart"></i> ${likes}</span>
+                                </div>
+                            </div>
+                        </div>`;
+                    delGrid.innerHTML += html;
+                });
+            }
+
+            // 4. Following Table
+            const following = safeGet(data, "Profile And Settings.Following.Following", []);
+            const followingBody = document.querySelector('#tableFollowing tbody');
+            followingBody.innerHTML = '';
+            
+            if (following.length === 0) {
+                followingBody.innerHTML = '<tr><td colspan="3" class="text-center">Không có dữ liệu</td></tr>';
+            } else {
+                following.forEach((item, index) => {
+                    const userName = escapeHtml(item.UserName || "N/A");
+                    const date = escapeHtml(item.Date || "N/A");
+                    const tiktokUrl = `https://www.tiktok.com/@${userName}`;
+                    followingBody.innerHTML += `
+                        <tr>
+                            <td><strong>${userName}</strong></td>
+                            <td>${date}</td>
+                            <td>
+                                <div class="btn-group-actions">
+                                    <a href="${tiktokUrl}" target="_blank" class="btn btn-sm btn-outline-primary btn-action" 
+                                       onclick="openTikTokProfile('${tiktokUrl}', event)" 
+                                       title="Mở profile TikTok (cần đăng nhập để follow)">
+                                        <i class="fa-solid fa-external-link"></i> Mở
+                                    </a>
+                                    <button class="btn btn-sm btn-outline-secondary btn-action" 
+                                            onclick="copyToClipboard('${tiktokUrl}', '${userName}')" 
+                                            title="Copy link profile">
+                                        <i class="fa-solid fa-copy"></i> Copy
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>`;
+                });
+            }
+            $('#tableFollowing').DataTable({ 
+                "pageLength": 10, 
+                "language": { 
+                    "search": "Tìm kiếm người đang follow:",
+                    "lengthMenu": "Hiển thị _MENU_ mục",
+                    "info": "Hiển thị _START_ đến _END_ trong tổng _TOTAL_ mục",
+                    "infoEmpty": "Không có dữ liệu",
+                    "infoFiltered": "(lọc từ _MAX_ mục)"
+                } 
+            });
+
+            // 5. Followers Table
+            const followers = safeGet(data, "Profile And Settings.Follower.FansList", []);
+            const followersBody = document.querySelector('#tableFollowers tbody');
+            followersBody.innerHTML = '';
+            
+            if (followers.length === 0) {
+                followersBody.innerHTML = '<tr><td colspan="3" class="text-center">Không có dữ liệu</td></tr>';
+            } else {
+                followers.forEach((item, index) => {
+                    const userName = escapeHtml(item.UserName || "N/A");
+                    const date = escapeHtml(item.Date || "N/A");
+                    const tiktokUrl = `https://www.tiktok.com/@${userName}`;
+                    followersBody.innerHTML += `
+                        <tr>
+                            <td><strong>${userName}</strong></td>
+                            <td>${date}</td>
+                            <td>
+                                <div class="btn-group-actions">
+                                    <a href="${tiktokUrl}" target="_blank" class="btn btn-sm btn-outline-primary btn-action" 
+                                       onclick="openTikTokProfile('${tiktokUrl}', event)" 
+                                       title="Mở profile TikTok (cần đăng nhập để follow)">
+                                        <i class="fa-solid fa-external-link"></i> Mở
+                                    </a>
+                                    <button class="btn btn-sm btn-outline-secondary btn-action" 
+                                            onclick="copyToClipboard('${tiktokUrl}', '${userName}')" 
+                                            title="Copy link profile">
+                                        <i class="fa-solid fa-copy"></i> Copy
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>`;
+                });
+            }
+            $('#tableFollowers').DataTable({ 
+                "pageLength": 10, 
+                "language": { 
+                    "search": "Tìm kiếm follower:",
+                    "lengthMenu": "Hiển thị _MENU_ mục",
+                    "info": "Hiển thị _START_ đến _END_ trong tổng _TOTAL_ mục",
+                    "infoEmpty": "Không có dữ liệu",
+                    "infoFiltered": "(lọc từ _MAX_ mục)"
+                } 
+            });
+
+            // 6. Blocked Table
+            const blocked = safeGet(data, "Profile And Settings.Block List.BlockList", []);
+            const blockedBody = document.querySelector('#tableBlocked tbody');
+            blockedBody.innerHTML = '';
+            
+            if (blocked.length === 0) {
+                blockedBody.innerHTML = '<tr><td colspan="2" class="text-center">Không có dữ liệu</td></tr>';
+            } else {
+                blocked.forEach(item => {
+                    const userName = escapeHtml(item.UserName || "N/A");
+                    const date = escapeHtml(item.Date || "N/A");
+                    blockedBody.innerHTML += `<tr><td>${userName}</td><td>${date}</td></tr>`;
+                });
+            }
+            $('#tableBlocked').DataTable({ 
+                "language": { 
+                    "search": "Tìm kiếm:",
+                    "lengthMenu": "Hiển thị _MENU_ mục",
+                    "info": "Hiển thị _START_ đến _END_ trong tổng _TOTAL_ mục",
+                    "infoEmpty": "Không có dữ liệu",
+                    "infoFiltered": "(lọc từ _MAX_ mục)"
+                } 
+            });
+
+            // 7. Settings
+            const settings = safeGet(data, "Profile And Settings.Settings.SettingsMap", {});
+            const settingsBody = document.getElementById('settingsTableBody');
+            settingsBody.innerHTML = '';
+            
+            if (Object.keys(settings).length === 0) {
+                settingsBody.innerHTML = '<tr><td colspan="2" class="text-center">Không có dữ liệu cài đặt</td></tr>';
+            } else {
+                for (const [key, value] of Object.entries(settings)) {
+                    let displayValue = value;
+                    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+                        displayValue = '<ul class="mb-0 ps-3">';
+                        for (const [subKey, subVal] of Object.entries(value)) {
+                            displayValue += `<li><strong>${escapeHtml(subKey)}:</strong> ${escapeHtml(String(subVal))}</li>`;
+                        }
+                        displayValue += '</ul>';
+                    } else if (Array.isArray(value)) {
+                        displayValue = '<ul class="mb-0 ps-3">';
+                        value.forEach(item => {
+                            displayValue += `<li>${escapeHtml(String(item))}</li>`;
+                        });
+                        displayValue += '</ul>';
+                    } else {
+                        displayValue = escapeHtml(String(value));
+                    }
+                    
+                    settingsBody.innerHTML += `
+                        <tr>
+                            <th style="width: 40%">${escapeHtml(key)}</th>
+                            <td>${displayValue}</td>
+                        </tr>`;
+                }
+            }
+        }
+    </script>
+</body>
+</html>
+
